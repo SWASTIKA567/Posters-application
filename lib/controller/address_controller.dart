@@ -206,14 +206,18 @@ class AddressController extends GetxController {
             isDeliverableInNcr.value = true;
             pincodeFeedback.value = 'Delivering to ${cityCtrl.text.trim()}, NCR';
             Get.snackbar(
-              'Address Auto-Detected',
-              'Delivering across ${cityCtrl.text.trim()} (Delhi-NCR)! You can adjust any field manually.',
+              'Delivery Available Here',
+              'Location filled for ${cityCtrl.text.trim()} (Delhi-NCR). Review or edit any field before saving.',
               backgroundColor: const Color(0xFF10B981),
               colorText: Colors.white,
               duration: const Duration(seconds: 4),
               snackPosition: SnackPosition.BOTTOM,
               margin: const EdgeInsets.all(16),
               borderRadius: 14,
+              icon: const Icon(
+                Icons.check_circle_rounded,
+                color: Colors.white,
+              ),
             );
           } else {
             isDeliverableInNcr.value = false;

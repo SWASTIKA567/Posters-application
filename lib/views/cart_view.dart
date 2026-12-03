@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../themes/app_colors.dart';
+import '../controller/home_controller.dart';
 import '../controller/navigation_controller.dart';
 import 'select_address_view.dart';
 import '../controller/order_controller.dart';
 import '../widgets/payment_checkout_sheet.dart';
+import '../widgets/poster_detail_screen.dart';
 
 class CartView extends StatelessWidget {
   const CartView({super.key});
@@ -223,24 +225,63 @@ class _CartItemCard extends StatelessWidget {
     required this.ctrl,
   });
 
+  void _openPosterDetail() {
+    Map<String, String>? matchedPoster;
+    if (Get.isRegistered<HomeController>()) {
+      matchedPoster = HomeController.to.allPosters.firstWhereOrNull(
+        (p) => (p['image'] ?? '').trim() == item.imageUrl.trim(),
+      );
+    }
+
+    final resolvedTitle = (item.title?.trim().isNotEmpty ?? false)
+        ? item.title!
+        : (matchedPoster?['title']?.trim().isNotEmpty ?? false)
+            ? matchedPoster!['title']!
+            : 'Custom Poster';
+
+    final resolvedCategory = (item.category?.trim().isNotEmpty ?? false)
+        ? item.category
+        : matchedPoster?['category'];
+
+    final resolvedPrice = (matchedPoster?['price']?.trim().isNotEmpty ?? false)
+        ? matchedPoster!['price']!
+        : '₹${(item.totalPrice / (item.quantity > 0 ? item.quantity : 1)).round()}';
+
+    Get.to(
+      () => PosterDetailScreen(
+        title: resolvedTitle,
+        image: item.imageUrl,
+        price: resolvedPrice,
+        category: resolvedCategory,
+        initialSize: item.size,
+      ),
+      preventDuplicates: false,
+      transition: Transition.rightToLeftWithFade,
+      duration: const Duration(milliseconds: 300),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(.06),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _openPosterDetail,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(.06),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
           // Poster thumbnail
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
@@ -317,32 +358,130 @@ class _CartItemCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Qty: ${item.quantity} ${item.quantity == 1 ? 'copy' : 'copies'}',
-                  style: TextStyle(
-                    color: Colors.black.withOpacity(.55),
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                ShaderMask(
-                  shaderCallback: (b) => const LinearGradient(
-                    colors: AppColors.primaryGrad,
-                  ).createShader(b),
-                  child: Text(
-                    '₹${item.totalPrice.toInt()}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Total price + copy label
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ShaderMask(
+                            shaderCallback: (b) => const LinearGradient(
+                              colors: AppColors.primaryGrad,
+                            ).createShader(b),
+                            child: Text(
+                              '₹${item.totalPrice.toInt()}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${item.quantity} ${item.quantity == 1 ? 'copy' : 'copies'}',
+                            style: TextStyle(
+                              color: Colors.black.withValues(alpha: 0.50),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+
+                    // Quantity Stepper (-  qty  +)
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F5F7),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.black.withValues(alpha: 0.06),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: item.quantity > 1
+                                ? () => ctrl.updateItemQuantity(index, -1)
+                                : null,
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(9),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.04),
+                                    blurRadius: 3,
+                                  ),
+                                ],
+                              ),
+                              child: Icon(
+                                Icons.remove_rounded,
+                                size: 16,
+                                color: item.quantity > 1
+                                    ? Colors.black87
+                                    : Colors.black26,
+                              ),
+                            ),
+                          ),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(minWidth: 28),
+                            child: Center(
+                              child: Text(
+                                '${item.quantity}',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF1A1A1A),
+                                ),
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => ctrl.updateItemQuantity(index, 1),
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: AppColors.primaryGrad,
+                                ),
+                                borderRadius: BorderRadius.circular(9),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.primary
+                                        .withValues(alpha: 0.25),
+                                    blurRadius: 5,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.add_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
         ],
+      ),
       ),
     );
   }

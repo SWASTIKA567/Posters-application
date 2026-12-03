@@ -29,6 +29,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
 
   late RazorpayService _razorpayService;
   bool _isProcessing = false;
+  bool _isLivePaymentEnabled = RazorpayService.isLiveMode;
 
   // Guard: prevent double order placement if Razorpay fires success
   // spuriously when user returns from UPI app without paying
@@ -42,8 +43,14 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
       onSuccess: _onRazorpaySuccess,
       onError: _onRazorpayError,
     );
-    // Fetch latest active key (Live or Test) from backend
-    RazorpayService.fetchActiveKeyId();
+    _loadPaymentConfig();
+  }
+
+  Future<void> _loadPaymentConfig() async {
+    await RazorpayService.fetchActiveKeyId();
+    if (mounted) {
+      setState(() => _isLivePaymentEnabled = RazorpayService.isLiveMode);
+    }
   }
 
   @override
@@ -176,13 +183,38 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
     setState(() => _isProcessing = true);
     _orderFinalized = false; // Reset for fresh payment attempt
 
-    // If Online Payment (UPI, Card, NetBanking), trigger Razorpay Checkout
+    // Ensure latest Razorpay config is fetched before deciding live vs coming-soon
+    if (!RazorpayService.hasFetchedConfig) {
+      await RazorpayService.fetchActiveKeyId();
+      if (mounted) {
+        setState(() => _isLivePaymentEnabled = RazorpayService.isLiveMode);
+      }
+    }
+
+    // Until live Razorpay keys (rzp_live_...) are active, show Coming Soon notice
+    if (!RazorpayService.isLiveMode) {
+      if (mounted) setState(() => _isProcessing = false);
+      Get.snackbar(
+        'Payments Coming Soon',
+        'Online payments are currently being activated and will be available shortly.',
+        backgroundColor: const Color(0xFF8B0000),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 4),
+        snackPosition: SnackPosition.BOTTOM,
+        margin: const EdgeInsets.all(16),
+        borderRadius: 14,
+        icon: const Icon(Icons.access_time_rounded, color: Colors.white),
+      );
+      return;
+    }
+
+    // Live Razorpay keys are active — proceed with full checkout flow
     String userEmail = 'customer@gmail.com';
     if (Get.isRegistered<ProfileController>() && ProfileController.to.emailCtrl.text.isNotEmpty) {
       userEmail = ProfileController.to.emailCtrl.text.trim();
     }
 
-    // Create server Razorpay Order before checkout
+    // Create server Razorpay Order before checkout (required for signature verification)
     String? serverOrderId;
     try {
       final orderRes = await ApiService.post('/payment/create-order', {
@@ -193,10 +225,24 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
         serverOrderId = orderRes['orderId'].toString();
       }
     } catch (e) {
-      debugPrint('Server order creation notice: $e');
+      debugPrint('Server order creation error: $e');
     }
 
-    // Open Razorpay Native Payment Gateway with active Key & Direct Intent
+    if (serverOrderId == null || serverOrderId.isEmpty) {
+      if (mounted) setState(() => _isProcessing = false);
+      Get.snackbar(
+        'Payment Initialization Failed',
+        'Could not initiate payment order with server. Please try again.',
+        backgroundColor: Colors.red.shade800,
+        colorText: Colors.white,
+        snackPosition: SnackPosition.BOTTOM,
+        margin: const EdgeInsets.all(16),
+        borderRadius: 14,
+      );
+      return;
+    }
+
+    // Open Razorpay Native Payment Gateway with active Live Key & Direct Intent
     _razorpayService.openCheckout(
       amountInRupees: widget.ctrl.grandTotal,
       customerName: addr.name,
@@ -368,6 +414,35 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
           if (_selectedMethod == 'UPI') _buildUpiSection(),
           if (_selectedMethod == 'Card') _buildCardSection(),
           if (_selectedMethod == 'NetBanking') _buildNetBankingSection(),
+
+          if (!_isLivePaymentEnabled) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFDBA74)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.access_time_rounded, size: 16, color: Color(0xFFC2410C)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      "Online payments coming soon — live gateway activation in progress.",
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF9A3412),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           const SizedBox(height: 22),
 

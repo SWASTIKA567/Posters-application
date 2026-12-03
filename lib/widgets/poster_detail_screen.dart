@@ -13,6 +13,7 @@ class PosterDetailScreen extends StatefulWidget {
   final String image;
   final String price; // e.g. "₹49" — treated as the A4 base price
   final String? category;
+  final String? initialSize;
 
   const PosterDetailScreen({
     super.key,
@@ -20,6 +21,7 @@ class PosterDetailScreen extends StatefulWidget {
     required this.image,
     required this.price,
     this.category,
+    this.initialSize,
   });
 
   @override
@@ -30,23 +32,28 @@ class _PosterDetailScreenState extends State<PosterDetailScreen> {
   // Available sizes
   static const List<String> _sizes = ['A5', 'A4', 'A3'];
 
-  // Selected size — default A4
-  String _selectedSize = 'A4';
+  // Unified size metadata: width (mm), height (mm), price (₹), preview scale
+  static const Map<String, ({int widthMm, int heightMm, double price, double scale})>
+      _sizeSpecs = {
+    'A5': (widthMm: 148, heightMm: 210, price: 39.0, scale: 0.84),
+    'A4': (widthMm: 210, heightMm: 297, price: 59.0, scale: 0.92),
+    'A3': (widthMm: 297, heightMm: 420, price: 99.0, scale: 1.0),
+  };
 
-  /// Exact official pricing per size:
-  /// A5 = ₹49, A4 = ₹79, A3 = ₹109
-  double _priceFor(String size) {
-    switch (size) {
-      case 'A5':
-        return 39.0;
-      case 'A4':
-        return 59.0;
-      case 'A3':
-        return 99.0;
-      default:
-        return 59.0;
-    }
+  // Selected size — default A4 (or initialSize if valid)
+  late String _selectedSize;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialSize?.toUpperCase();
+    _selectedSize = _sizes.contains(initial) ? initial! : 'A4';
   }
+
+  ({int widthMm, int heightMm, double price, double scale}) _specFor(String size) =>
+      _sizeSpecs[size] ?? _sizeSpecs['A4']!;
+
+  double _priceFor(String size) => _specFor(size).price;
 
   double get _currentPrice => _priceFor(_selectedSize);
 
@@ -54,16 +61,8 @@ class _PosterDetailScreenState extends State<PosterDetailScreen> {
 
   /// Approximate physical dimensions label
   String _dimensionFor(String size) {
-    switch (size) {
-      case 'A5':
-        return '148 × 210 mm';
-      case 'A4':
-        return '210 × 297 mm';
-      case 'A3':
-        return '297 × 420 mm';
-      default:
-        return '';
-    }
+    final spec = _specFor(size);
+    return '${spec.widthMm} × ${spec.heightMm} mm';
   }
 
   @override
@@ -88,31 +87,63 @@ class _PosterDetailScreenState extends State<PosterDetailScreen> {
                   // Background container with subtle tint
                   Container(color: const Color(0xFFF1F3F6)),
 
-                  // Framed Poster Image (Contain fit, whole artwork visible)
+                  // Framed Poster Image with dynamic dimension guides around it
                   Center(
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(32, topPad + 36, 32, 16),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
-                              blurRadius: 18,
-                              offset: const Offset(0, 8),
+                      padding: EdgeInsets.fromLTRB(36, topPad + 36, 50, 38),
+                      child: AnimatedScale(
+                        scale: _specFor(_selectedSize).scale,
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.12),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 8),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: Hero(
+                                  tag: 'poster_${widget.title}',
+                                  child: PosterImage(
+                                    imagePath: widget.image,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                            // Bottom width dimension guide
+                            Positioned(
+                              bottom: -26,
+                              left: 0,
+                              right: 0,
+                              child: _DimensionGuideBar(
+                                axis: Axis.horizontal,
+                                label: '${_specFor(_selectedSize).widthMm} mm',
+                              ),
+                            ),
+
+                            // Right-side height dimension guide
+                            Positioned(
+                              right: -30,
+                              top: 0,
+                              bottom: 0,
+                              child: _DimensionGuideBar(
+                                axis: Axis.vertical,
+                                label: '${_specFor(_selectedSize).heightMm} mm',
+                              ),
                             ),
                           ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Hero(
-                            tag: 'poster_${widget.title}',
-                            child: PosterImage(
-                              imagePath: widget.image,
-                              fit: BoxFit.contain,
-                            ),
-                          ),
                         ),
                       ),
                     ),
@@ -448,6 +479,8 @@ class _PosterDetailScreenState extends State<PosterDetailScreen> {
                             orderCtrl.addItem(
                               CartItem(
                                 imageUrl: widget.image,
+                                title: widget.title,
+                                category: widget.category,
                                 size: _selectedSize,
                                 quantity: 1,
                                 totalPrice: _currentPrice,
@@ -739,6 +772,104 @@ class _PosterDetailScreenState extends State<PosterDetailScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Architectural-style dimension guide bar (horizontal width or vertical height)
+/// displayed around the poster preview frame.
+class _DimensionGuideBar extends StatelessWidget {
+  final Axis axis;
+  final String label;
+
+  const _DimensionGuideBar({
+    required this.axis,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isHorizontal = axis == Axis.horizontal;
+    final lineColor = AppColors.primary.withValues(alpha: 0.45);
+
+    final tick = Container(
+      width: isHorizontal ? 1.5 : 8,
+      height: isHorizontal ? 8 : 1.5,
+      decoration: BoxDecoration(
+        color: lineColor,
+        borderRadius: BorderRadius.circular(1),
+      ),
+    );
+
+    final spanLine = Expanded(
+      child: Container(
+        width: isHorizontal ? null : 1.3,
+        height: isHorizontal ? 1.3 : null,
+        color: lineColor,
+      ),
+    );
+
+    final pill = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      transitionBuilder: (child, anim) => FadeTransition(
+        opacity: anim,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.9, end: 1.0).animate(anim),
+          child: child,
+        ),
+      ),
+      child: Container(
+        key: ValueKey(label),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: AppColors.primary.withValues(alpha: 0.30),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: AppColors.primary,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.2,
+          ),
+        ),
+      ),
+    );
+
+    if (isHorizontal) {
+      return SizedBox(
+        height: 22,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Row(children: [tick, spanLine, tick]),
+            pill,
+          ],
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 24,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Column(children: [tick, spanLine, tick]),
+          RotatedBox(quarterTurns: 3, child: pill),
+        ],
+      ),
     );
   }
 }

@@ -10,6 +10,8 @@ import '../utils/ncr_helper.dart';
 class CartItem {
   final String? docId;
   final String imageUrl;
+  final String? title;
+  final String? category;
   final String size;
   final int quantity;
   final double totalPrice;
@@ -18,14 +20,33 @@ class CartItem {
   CartItem({
     this.docId,
     required this.imageUrl,
+    this.title,
+    this.category,
     required this.size,
     required this.quantity,
     required this.totalPrice,
     required this.addedAt,
   });
 
+  CartItem copyWith({
+    int? quantity,
+    double? totalPrice,
+  }) =>
+      CartItem(
+        docId: docId,
+        imageUrl: imageUrl,
+        title: title,
+        category: category,
+        size: size,
+        quantity: quantity ?? this.quantity,
+        totalPrice: totalPrice ?? this.totalPrice,
+        addedAt: addedAt,
+      );
+
   Map<String, dynamic> toMap() => {
         'imageUrl': imageUrl,
+        if (title != null) 'title': title,
+        if (category != null) 'category': category,
         'size': size,
         'quantity': quantity,
         'totalPrice': totalPrice,
@@ -34,6 +55,8 @@ class CartItem {
   factory CartItem.fromMap(String docId, Map<String, dynamic> map) => CartItem(
         docId: docId,
         imageUrl: map['imageUrl'] ?? '',
+        title: map['title'],
+        category: map['category'],
         size: map['size'] ?? 'A4',
         quantity: map['quantity'] ?? 1,
         totalPrice: (map['totalPrice'] ?? 0).toDouble(),
@@ -204,6 +227,8 @@ class OrderController extends GetxController {
       items.add(CartItem(
         docId: docId,
         imageUrl: item.imageUrl,
+        title: item.title,
+        category: item.category,
         size: item.size,
         quantity: item.quantity,
         totalPrice: item.totalPrice,
@@ -211,6 +236,34 @@ class OrderController extends GetxController {
       ));
     } else {
       throw Exception(ApiService.cleanErrorMessage(res['message'], defaultMessage: 'Failed to add item to cart'));
+    }
+  }
+
+  // ── Update Item Quantity ───────────────────────────────────────────────────
+  Future<void> updateItemQuantity(int index, int delta) async {
+    if (index < 0 || index >= items.length) return;
+    final item = items[index];
+    final newQty = item.quantity + delta;
+    if (newQty < 1) return;
+
+    final unitPrice =
+        item.quantity > 0 ? (item.totalPrice / item.quantity) : item.totalPrice;
+    final newTotalPrice = unitPrice * newQty;
+
+    items[index] = item.copyWith(
+      quantity: newQty,
+      totalPrice: newTotalPrice,
+    );
+
+    if (item.docId != null) {
+      try {
+        await ApiService.patch('/cart/${item.docId}', {
+          'quantity': newQty,
+          'totalPrice': newTotalPrice,
+        });
+      } catch (e) {
+        debugPrint('updateItemQuantity notice: $e');
+      }
     }
   }
 
