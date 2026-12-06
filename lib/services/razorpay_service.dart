@@ -7,20 +7,16 @@ class RazorpayService {
 
   // Fallback test key if backend is unreachable
   static String _activeKeyId = 'rzp_test_Tb4zmMRS7gw1ts';
-  static bool _hasFetchedConfig = false;
 
   static String get razorpayKeyId => _activeKeyId;
-  static bool get hasFetchedConfig => _hasFetchedConfig;
-  static bool get isLiveMode => _activeKeyId.startsWith('rzp_live_');
 
   /// Fetches the current active Razorpay Key ID (Live or Test) from backend
   static Future<String> fetchActiveKeyId() async {
     try {
       final res = await ApiService.get('/payment/config');
-      if (res['success'] == true && res['keyId'] != null && res['keyId'].toString().trim().isNotEmpty) {
+      if (res['success'] == true && res['keyId'] != null && res['keyId'].toString().isNotEmpty) {
         _activeKeyId = res['keyId'].toString().trim();
-        _hasFetchedConfig = true;
-        debugPrint('💳 Razorpay Key dynamically loaded from backend (live: $isLiveMode): $_activeKeyId');
+        debugPrint('💳 Razorpay Key dynamically loaded from backend: $_activeKeyId');
       }
     } catch (e) {
       debugPrint('Notice loading Razorpay config from backend: $e');
